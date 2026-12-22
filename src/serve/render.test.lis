@@ -201,3 +201,23 @@ fn board_byline_shows_recorded_agent_on_comments_and_cards() {
   assert html.contains("Claimed: alice · via worker-1")
   assert comment_vm(decoded_comment("{\"expand\":{\"author\":{\"name\":\"alice\"}}}")).author == "alice"
 }
+
+// LLL-1019: comment box has accessible name; answer form binds Cmd/Ctrl+Enter
+// via requestSubmit; shortcut sheet documents Send answer.
+#[test]
+fn answer_shortcut_and_comment_label_render_in_templates() {
+  let assert Ok(composer) = render("comment-composer", "ENG-1")
+  assert composer.contains("aria-label=\"Comment\"")
+
+  let assert Ok(asks) = render("issue-asks", IssueVM {
+    key: "ENG-1",
+    asks: [AskVM { id: "a1", question: "Ready?", asker: "bot", target: "", age: "just now" }],
+    ..
+  })
+  assert asks.contains("el.form.requestSubmit()")
+  assert asks.contains("required aria-label=\"Answer\"")
+
+  let assert Ok(help) = render("kbd-help", RailVM { .. })
+  assert help.contains("<span>Post comment</span>")
+  assert help.contains("<span>Send answer</span>")
+}
