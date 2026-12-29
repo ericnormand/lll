@@ -14,8 +14,8 @@ import "records"
 
 // A member's own picture, set and removed on /me. PocketBase's avatar field
 // enforces size and image type; the checks here only word the refusal. gopb
-// lets only the member itself change it, so the write rides the member's own
-// token.
+// (member_avatar.go) refuses a picture that costs too much to decode, and lets
+// only the member itself change it, so the write rides the member's own token.
 
 const PICTURE_LIMIT: int = 1024 * 1024
 
@@ -23,11 +23,12 @@ const PICTURE_LIMIT: int = 1024 * 1024
 fn picture_problem(data: Slice<byte>) -> string {
   if data.is_empty() { return "the file is empty" }
   if data.length() > PICTURE_LIMIT { return "the picture is larger than 1 MB" }
-  if !is_raster(http.DetectContentType(data)) { return "the picture must be a PNG, JPEG, GIF or WebP file" }
+  let content_type = http.DetectContentType(data)
+  if !is_raster(content_type) { return "the picture must be a PNG, JPEG, GIF or WebP file" }
   // An animated PNG names itself in a chunk before its pixels. PocketBase
   // gives it a type of its own and makes no thumbnail of it.
   let (head, _, _) = bytes.Cut(data, "IDAT".bytes())
-  if bytes.Contains(head, "acTL".bytes()) { return "an animated PNG does not work here; save it as a still picture" }
+  if content_type == "image/png" && bytes.Contains(head, "acTL".bytes()) { return "an animated PNG does not work here; save it as a still picture" }
   ""
 }
 

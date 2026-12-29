@@ -8,7 +8,7 @@
 // this record. The board fetches it for its viewer (GET /avatar).
 //
 // Only the member itself changes its picture: gopb enforces that
-// (registerMemberGuards), because the update rule lets a full member edit
+// (registerMemberAvatar), because the update rule lets a full member edit
 // other members and cannot name the "avatar+" and "avatar-" body keys.
 migrate(
   (app) => {

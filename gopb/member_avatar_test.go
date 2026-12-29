@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"hash/crc32"
+	"image"
+	"image/jpeg"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -176,6 +178,13 @@ func pngDeclaring(width, height uint32) []byte {
 // place of its thumbnail. Both are refused at the door.
 func TestAPictureThatCannotBecomeAThumbnailIsRefused(t *testing.T) {
 	f := newAvatarFixture(t)
+	// Go stops reading at the end of the picture, so these scan markers after
+	// it cost nothing here and only the count refuses the file.
+	var manyScans bytes.Buffer
+	if err := jpeg.Encode(&manyScans, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	manyScans.Write(bytes.Repeat([]byte{0xFF, 0xDA}, maxJPEGScans))
 	for _, c := range []struct {
 		name string
 		data []byte
@@ -184,6 +193,7 @@ func TestAPictureThatCannotBecomeAThumbnailIsRefused(t *testing.T) {
 		{"huge", pngDeclaring(40000, 40000), "too many pixels"},
 		{"one row over", pngDeclaring(4096, 4097), "too many pixels"},
 		{"at the limit but empty", pngDeclaring(4096, 4096), "could not be read"},
+		{"JPEG with too many scans", manyScans.Bytes(), "takes too long to read"},
 		{"cut-off GIF", []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00"), "could not be read"},
 	} {
 		code, body := f.upload(t, f.human, f.human.Id, "avatar", "me.png", c.data, nil)
