@@ -229,3 +229,22 @@ fn answer_shortcut_and_comment_label_render_in_templates() {
   assert help.contains("<span>Post comment</span>")
   assert help.contains("<span>Send answer</span>")
 }
+
+// The board's "Needs human" filter: the issues with an open ask, counted and
+// toggled like any other dimension.
+#[test]
+fn the_needs_human_filter_keeps_only_issues_with_an_open_ask() {
+  let mut waiting = models.Issue { id: "i1", .. }
+  waiting.expand.asks_via_issue = [models.IssueAsk { id: "a1", question: "Ship it?", status: "open", .. }]
+  let mut answered = models.Issue { id: "i2", .. }
+  answered.expand.asks_via_issue = [models.IssueAsk { id: "a2", question: "Which?", status: "answered", .. }]
+  let flt = BoardFilter { needs_human: true, .. }
+  assert issue_matches(waiting, flt)
+  assert !issue_matches(answered, flt)
+  assert issue_matches(answered, BoardFilter { .. })
+
+  let shown = |q: ViewQuery| filter_groups("/t/TST/", [waiting, answered], q, [], [], []).find(|g| g.dim == "needs").map_or("", |g| g.opts.map(|o| f"{o.count} {o.active} {o.href}").join(","))
+  assert shown(ViewQuery { .. }) == "1 false /t/TST/?needs=human"
+  assert shown(ViewQuery { needs: "human", .. }) == "1 true /t/TST/"
+  assert view_query_filtered(ViewQuery { needs: "human", .. })
+}
