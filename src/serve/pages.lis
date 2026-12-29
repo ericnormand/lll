@@ -250,6 +250,10 @@ fn board_page(ctx: pb.Client, w: http.ResponseWriter, r: Ref<http.Request>, team
       err = f"unknown priority '{p}'"
     }
   }
+  let needs_human = raw.needs == "human"
+  if raw.needs != "" && !needs_human && err == "" {
+    err = f"unknown needs '{raw.needs}' (use: human)"
+  }
   let mut hidden: Slice<string> = []
   for h in csv(raw.hide) {
     match query.state(h) {
@@ -278,7 +282,7 @@ fn board_page(ctx: pb.Client, w: http.ResponseWriter, r: Ref<http.Request>, team
   // query string empty. project used to be dropped too; since LLL-523 the
   // board filters on it, so a ?project= URL is a view statement like ?label=.
   let bare = raw.state == "" && raw.assignee == "" && raw.label == "" && raw.prio == ""
-    && raw.project == "" && raw.order == ""
+    && raw.project == "" && raw.needs == "" && raw.order == ""
   if !url_says_hide && bare {
     if let Some(cv) = cookie_named(r, view_cookie_name) {
       view_restored = true
@@ -303,17 +307,19 @@ fn board_page(ctx: pb.Client, w: http.ResponseWriter, r: Ref<http.Request>, team
   let mut order_param = order
   if order == "manual" { order_param = "" }
 
+  let needs = if needs_human { "human" } else { "" }
   let q = ViewQuery {
     state: join_csv(states.map(|s| s.wire())),
     assignee: join_csv(assignees),
     label: join_csv(labels),
     prio: join_csv(prios),
     project: join_csv(projects),
+    needs,
     order: order_param,
     hide: join_csv(hidden),
     .. // `sort` is an /issues dimension; the board drops it.
   }
-  let flt = BoardFilter { states, assignees, labels, prios, projects: project_ids }
+  let flt = BoardFilter { states, assignees, labels, prios, projects: project_ids, needs_human }
 
   // Cookie maintenance (LLL-375). The URL's hide — including an explicit
   // empty ?hide= — always wins and rewrites the cookie; any other param'd
@@ -354,6 +360,7 @@ fn board_page(ctx: pb.Client, w: http.ResponseWriter, r: Ref<http.Request>, team
   for l in labels { pairs = pairs.append(f"label:{l}") }
   for p in prios { pairs = pairs.append(f"prio:{p}") }
   for p in project_ids { pairs = pairs.append(f"project:{p}") }
+  if needs_human { pairs = pairs.append("needs:human") }
 
   let mut active = "board"
   if me != "" && assignees.contains(me) { active = "mine" }

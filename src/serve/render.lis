@@ -314,6 +314,7 @@ struct BoardFilter {
   // `project` (each relation is another join on every load and broadcast),
   // and an issue carries its project's id either way.
   projects: Slice<models.ProjectId>,
+  needs_human: bool,
 }
 
 /// Does one issue pass the board's current filter? Every dimension ANDs;
@@ -324,6 +325,7 @@ fn issue_matches(i: models.Issue, f: BoardFilter) -> bool {
     && (f.labels.is_empty() || issue_has_any_label(i, f.labels))
     && (f.prios.is_empty() || f.prios.contains(display.priority_name(i.priority())))
     && (f.projects.is_empty() || f.projects.contains(i.project))
+    && (!f.needs_human || !i.open_asks().is_empty())
 }
 
 fn issue_has_any_label(i: models.Issue, names: Slice<string>) -> bool {
@@ -395,6 +397,8 @@ fn filter_groups(
     if !prios.contains(p) { prios = prios.append(p) }
   }
   let groups = [
+    opt_group(base, "needs", "Needs", ["human"], issues, q,
+      |i, _| !i.open_asks().is_empty(), |v| v),
     opt_group(base, "assignee", "Assignee", assignees, issues, q,
       |i, v| i.expand.assignee.name == v, |v| v),
     opt_group(base, "label", "Label", label_names, issues, q,
