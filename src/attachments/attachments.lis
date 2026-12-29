@@ -70,15 +70,27 @@ pub fn read_file(ctx: pb.Client, issue: models.Issue, filename: string) -> Resul
 /// read_file's fetch for a protected file on any record: `filename` as
 /// stored on record `id` of `collection` (an evidence artifact, LLL-437).
 pub fn read_stored(ctx: pb.Client, collection: string, id: string, filename: string) -> Result<string, pb.CliError> {
+  read_sized(ctx, collection, id, filename, "")
+}
+
+/// read_stored for an image cut to `thumb`, one of the sizes the field
+/// lists (a member's picture); "" reads the file as stored.
+pub fn read_sized(
+  ctx: pb.Client,
+  collection: string,
+  id: string,
+  filename: string,
+  thumb: string,
+) -> Result<string, pb.CliError> {
   let response = ctx.post("/api/files/token", "{}")?
   let mut token = FileToken { .. }
   if let Err(e) = json.Unmarshal(response.bytes(), &token) { return Err(pb.failed(f"decoding file access: {e}")) }
   if token.token == "" { return Err(pb.failed("server did not provide file access")) }
-  let path = f"/api/files/{collection}/{url.PathEscape(id)}/{url.PathEscape(filename)}?token={url.QueryEscape(token.token)}"
+  let path = f"/api/files/{collection}/{url.PathEscape(id)}/{url.PathEscape(filename)}?thumb={url.QueryEscape(thumb)}&token={url.QueryEscape(token.token)}"
   // Do not include a token-bearing upstream URL in any user-facing error:
   // the cause rides along with the token blanked out.
   ctx.download(path).map_err(|e| {
     let cause = strings.ReplaceAll(strings.ReplaceAll(e.message, url.QueryEscape(token.token), "<file token>"), token.token, "<file token>")
-    pb.failed(f"could not read the attachment from storage\n{cause}")
+    pb.failed(f"could not read the file from storage\n{cause}")
   })
 }

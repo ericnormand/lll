@@ -201,3 +201,11 @@ fn board_byline_shows_recorded_agent_on_comments_and_cards() {
   assert html.contains("Claimed: alice · via worker-1")
   assert comment_vm(decoded_comment("{\"expand\":{\"author\":{\"name\":\"alice\"}}}")).author == "alice"
 }
+
+#[test]
+fn an_avatar_carries_the_members_picture_when_it_has_one() {
+  let ada = models.Member { id: "m1", name: "Ada", avatar: "ada_x1.png", .. }
+  assert avatar_vm(ada).picture == "/avatar?member=m1&file=ada_x1.png"
+  assert avatar_vm(ada).initials == "A"
+  assert avatar_vm(models.Member { id: "m1", name: "Ada", .. }).picture == ""
+}

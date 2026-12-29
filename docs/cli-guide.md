@@ -215,7 +215,7 @@ Server settings, environment only, read by `lll up`:
 
 The board is server-rendered: all teams at `/`, one team at `/t/KEY/`, issues
 at `/issue/KEY-123`, docs at `/t/KEY/docs`, search at `/search?q=TEXT`, and
-your login at `/me`. Changes appear in every open page without a reload.
+your login and profile picture at `/me`. Changes appear in every open page without a reload.
 Cards drag between state columns. `/search` queries the database, so a search
 is a shareable URL; `lll search TEXT` runs the same engine.
 

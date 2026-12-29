@@ -56,6 +56,15 @@ func registerMemberGuards(app core.App) {
 		}
 		return e.Next()
 	})
+	// A picture speaks for the member it shows, so a member sets or clears
+	// only its own, a full member included. Comparing the record after the
+	// body was applied covers every body key: avatar, avatar+ and avatar-.
+	app.OnRecordUpdateRequest("members").BindFunc(func(e *core.RecordRequestEvent) error {
+		if isMember(e) && e.Auth.Id != e.Record.Id && avatarChanged(e.Record) {
+			return e.ForbiddenError("only the member itself can change its picture", nil)
+		}
+		return e.Next()
+	})
 	app.OnRecordAuthWithPasswordRequest("members").BindFunc(func(e *core.RecordAuthWithPasswordRequestEvent) error {
 		// Fires after the identity lookup and before the password check, so
 		// the refusal names the account kind instead of grading a password a
@@ -68,6 +77,13 @@ func registerMemberGuards(app core.App) {
 		}
 		return e.Next()
 	})
+}
+
+// avatarChanged reports whether an update adds, replaces or removes the
+// member's picture.
+func avatarChanged(record *core.Record) bool {
+	return len(record.GetUnsavedFiles("avatar")) > 0 ||
+		record.GetString("avatar") != record.Original().GetString("avatar")
 }
 
 // registerMemberUpdateTx runs member creates and updates through the records

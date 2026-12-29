@@ -47,6 +47,10 @@ func TestPermissionMigrationsRollbackAndRoundTrip(t *testing.T) {
 		}
 		return c
 	}
+	// The real field, not a test's copy: a picture opens only to a login.
+	if avatar, ok := collection("members").Fields.GetByName("avatar").(*core.FileField); !ok || !avatar.Protected {
+		t.Fatal("members.avatar must be a protected file")
+	}
 	save := func(record *core.Record) {
 		t.Helper()
 		if err := app.Save(record); err != nil {
@@ -150,8 +154,9 @@ func TestPermissionMigrationsRollbackAndRoundTrip(t *testing.T) {
 	}
 	// The permission pair (team_editor_grants, workspace_authority) plus every
 	// later migration, which must revert before the pair can: owner_sees_own_bots,
-	// team_lifecycle_people, asks, evidence, project_grants and audit_reason.
-	const permissionTail = 8
+	// team_lifecycle_people, asks, evidence, project_grants, audit_reason
+	// and member_avatar.
+	const permissionTail = 9
 	blocked := func(message string) {
 		t.Helper()
 		if _, err := runner.Down(permissionTail); err == nil || !strings.Contains(err.Error(), message) {
