@@ -41,6 +41,14 @@ fn description_delivery_tracks_each_connection_and_retries_after_backpressure() 
   assert ready.receive().unwrap_or("").contains("hidden")
   assert slow.receive().unwrap_or("").contains("hidden")
   assert cleared[0].description_hash != delivered[0].description_hash
+  // A team the reader can now see links its keys on the open page.
+  let linked = Broadcast { description: Some("see T-2"), ..msg }
+  let plain = deliver(cleared, linked)
+  assert !ready.receive().unwrap_or("").contains("/issue/T-2")
+  let relinked = deliver(plain, Broadcast { teams: ["T"], ..linked })
+  assert ready.receive().unwrap_or("").contains("/issue/T-2")
+  let _ = deliver(relinked, Broadcast { teams: ["T"], ..linked })
+  assert ready.receive().unwrap_or("") == "metadata"
 }
 
 #[test]

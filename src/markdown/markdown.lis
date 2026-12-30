@@ -2,7 +2,12 @@ import "go:html/template"
 import "go:github.com/escherize/lll/web"
 
 /// Render user text through the private Go renderer, keeping its concrete
-/// Goldmark/Chroma types out of generated Lisette bindings.
-pub fn md_html(src: string) -> template.HTML {
-  web.Markdown(src)
+/// Goldmark/Chroma types out of generated Lisette bindings. Issue keys of `teams` become links.
+pub fn md_html(src: string, teams: Slice<string>) -> template.HTML {
+  web.Markdown(src, teams)
+}
+
+/// Plain text, escaped, with the issue keys of `teams` linked.
+pub fn text_html(src: string, teams: Slice<string>) -> template.HTML {
+  web.LinkIssues(src, teams)
 }

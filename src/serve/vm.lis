@@ -125,6 +125,8 @@ pub struct CardVM {
 pub struct AskVM {
   pub id: string,
   pub question: string,
+  /// The question with its issue keys linked.
+  pub question_html: template.HTML,
   pub asker: string,
   pub target: string,
   pub age: string,
@@ -461,6 +463,8 @@ pub struct IssueVM {
   pub id: string,
   pub key: string,
   pub team_key: string,
+  // The teams whose issue keys this page links: the ones its reader sees.
+  pub team_keys: Slice<string>,
   pub title: string,
   pub state: string,
   pub prio: string,

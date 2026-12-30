@@ -81,7 +81,7 @@
 <h2 id="asks-heading">Needs a human <span class="count">{{len .Asks}}</span></h2>
 {{range .Asks}}<div class="ask" id="ask-{{.Id}}">
 <p class="meta"><b>{{.Asker}}</b> asked{{if .Target}} {{.Target}}{{end}} · {{template "age" .AgeTime}}</p>
-<p class="ask-question">{{.Question}}</p>
+<p class="ask-question">{{.QuestionHtml}}</p>
 {{if not $.ClaimReadOnly}}<form id="answer-form-{{.Id}}" class="ask-answer" data-on:submit="evt.preventDefault(); @post('/answer', {contentType: 'form'})"><input type="hidden" name="key" value="{{$.Key}}"><input type="hidden" name="ask" value="{{.Id}}"><textarea name="answer" required aria-label="Answer" placeholder="Answer…" data-bind="answer_{{.Id}}" data-on:keydown="(evt.metaKey || evt.ctrlKey) &amp;&amp; evt.key === 'Enter' &amp;&amp; (evt.preventDefault(), el.form.requestSubmit())"></textarea><button type="submit" class="btn primary">Answer</button></form>{{end}}
 </div>
 {{end}}</section>{{end}}{{end}}

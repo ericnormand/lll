@@ -45,7 +45,7 @@ fn attention_partitions_waiting_mine_and_bots_with_stalled_counts() {
     models.Claim { id: "c-b1", issue: "i6", member: "b1", agent: "worker-1", created: "2026-12-22 15:00:00.000Z", updated: "2026-12-22 15:30:00.000Z", expand: models.ClaimExpand { member: members[2] }, .. },
     models.Claim { id: "c-b2", issue: "i7", member: "b2", agent: "worker-2", created: "2026-12-22 10:00:00.000Z", updated: "2026-12-22 11:00:00.000Z", expand: models.ClaimExpand { member: members[3] }, .. },
   ]
-  let vm = build_attention_vm(team, Some(members[0].id), [asked, review, mine_assigned, mine_claimed, mine_done, bot_active, bot_stalled], claims, roster, false, now)
+  let vm = build_attention_vm(team, Some(members[0].id), [asked, review, mine_assigned, mine_claimed, mine_done, bot_active, bot_stalled], claims, roster, false, now, [])
 
   assert vm.waiting.map(|x| x.key).equals(["ENG-1", "ENG-2"])
   assert vm.waiting[0].reason == "Open ask" && vm.waiting[0].asks[0].question == "Ship behind flag?"
@@ -63,7 +63,7 @@ fn attention_partitions_waiting_mine_and_bots_with_stalled_counts() {
   assert html.contains("name=\"ask\" value=\"ask1\"") && html.contains("data-bind=\"answer_ask1\"")
   assert html.contains("2 stalled") && html.contains(agentdoc.hint())
 
-  let ro = build_attention_vm(team, Some(members[0].id), [asked], [], roster, true, now)
+  let ro = build_attention_vm(team, Some(members[0].id), [asked], [], roster, true, now, [])
   let assert Ok(ro_html) = render("attention-content", ro)
   assert ro_html.contains("Ship behind flag?") && !ro_html.contains("answer-form-ask1")
 
@@ -79,7 +79,7 @@ fn anonymous_team_link_shows_bots_but_no_personal_sections() {
   let now = time.Date(2026, time.December, 22, 16, 0, 0, 0, time.UTC)
   let issue = att_issue("i1", 1, "Bot work", "in-progress", "2026-12-22 15:50:00.000Z")
   let claims = [models.Claim { id: "c1", issue: "i1", member: "b1", created: "2026-12-22 15:50:00.000Z", updated: "2026-12-22 15:50:00.000Z", expand: models.ClaimExpand { member: members[2] }, .. }]
-  let vm = build_attention_vm(team, None, [issue], claims, Roster { members }, true, now)
+  let vm = build_attention_vm(team, None, [issue], claims, Roster { members }, true, now, [])
   assert !vm.has_identity && vm.waiting.is_empty() && vm.mine.is_empty() && vm.bots.length() == 1 && !vm.bots[0].is_mine
 }
 
@@ -101,7 +101,7 @@ fn unaddressed_bot_ask_is_shown_and_other_members_ask_is_not_counted() {
     expand: models.AskExpand { asker: members[3], for_member: members[1], .. }, ..
   }]
   let claims = [models.Claim { id: "c8", issue: "i8", member: "b1", created: "2026-12-22 15:45:00.000Z", updated: "2026-12-22 15:45:00.000Z", expand: models.ClaimExpand { member: members[2] }, .. }]
-  let vm = build_attention_vm(team, Some(members[0].id), [bot_asked, other_asked], claims, Roster { members }, false, now)
+  let vm = build_attention_vm(team, Some(members[0].id), [bot_asked, other_asked], claims, Roster { members }, false, now, [])
   assert vm.waiting.is_empty() && vm.mine.is_empty() && vm.bots.length() == 1
   assert vm.unaddressed.map(|x| x.key).equals(["ENG-8"])
   assert vm.open_asks == 1

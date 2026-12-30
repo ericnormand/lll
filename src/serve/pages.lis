@@ -98,6 +98,12 @@ fn rail_teams(ctx: pb.Client, current: string) -> Slice<RailTeamVM> {
   })
 }
 
+/// The teams whose issue keys this viewer's pages link: those `ctx` can read,
+/// archived ones too. A failed fetch links nothing rather than a 500.
+fn team_keys(ctx: pb.Client) -> Slice<string> {
+  records.list_teams(ctx).map_or([], |teams| teams.items.map(|t| t.key))
+}
+
 /// The rail's SAVED VIEWS group. Same bargain as fav_vms: a failed fetch
 /// renders an empty group rather than a 500.
 fn view_vms(ctx: pb.Client) -> Slice<ViewVM> {
