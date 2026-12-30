@@ -1,5 +1,4 @@
 import "records"
-import "go:encoding/json"
 import "go:net/url"
 
 import "flags"
@@ -94,9 +93,8 @@ fn issue_link_team(ctx: pb.Client, issue: models.Issue) -> Result<models.Team, p
 }
 
 /// `lll issue block KEY BLOCKER`: KEY cannot start until BLOCKER is done.
-/// Refuses a self-block and a cycle (BLOCKER already waits on KEY, at any
-/// depth), since a cycle would make both un-ready forever. The dependency
-/// lives on the blocked issue: one relation field, no second collection.
+/// The rules (no self-block, no cycle) are writes.add_blocker's, which the
+/// issue page uses too.
 fn block(input: flags.CommandInput) -> Result<output.Output, pb.CliError> {
   let ctx = labelled(input.ctx, input.parsed)?
   let usage = "lll issue block KEY-123 BLOCKER"
@@ -107,15 +105,10 @@ fn block(input: flags.CommandInput) -> Result<output.Output, pb.CliError> {
   let blocker = records.fetch_issue(ctx, resolve_id(ctx, blocker_id, usage)?)?
   let key = f"{issue.expand.team.key}-{issue.number}"
   let bkey = f"{blocker.expand.team.key}-{blocker.number}"
-  if issue.id == blocker.id { return Err(pb.failed(f"{key} cannot block itself")) }
-  if issue.blocked_by.find(|x| x == blocker.id).is_some() {
+  let added = writes.add_blocker(ctx, pb.Caller.Process, issue, blocker)?
+  if !added {
     return issue_ending(ctx, input.parsed, key, f"{key} is already blocked by {bkey}")
   }
-  let cyclic = depends_on(ctx, blocker, issue.id, 0)?
-  if cyclic {
-    return Err(pb.failed(f"{bkey} already waits on {key} (directly or through others); blocking {key} by {bkey} would be a cycle"))
-  }
-  writes.set_blocked_by(ctx, issue.id, issue.blocked_by.append(blocker.id))?
   let mut note = ""
   if blocker.state().map_or(false, |s| s.is_terminal()) { note = f" ({bkey} is already {display.state_name(blocker.state())}, so this does not hold {key} back)" }
   issue_ending(ctx, input.parsed, key, f"{key} is blocked by {bkey}{note}")
@@ -131,38 +124,11 @@ fn unblock(input: flags.CommandInput) -> Result<output.Output, pb.CliError> {
   let blocker = records.fetch_issue(ctx, resolve_id(ctx, blocker_id, usage)?)?
   let key = f"{issue.expand.team.key}-{issue.number}"
   let bkey = f"{blocker.expand.team.key}-{blocker.number}"
-  let mut remaining: Slice<models.IssueId> = []
-  let mut found = false
-  for x in issue.blocked_by {
-    if x == blocker.id { found = true } else { remaining = remaining.append(x) }
-  }
-  if !found {
+  let removed = writes.remove_blocker(ctx, pb.Caller.Process, issue, blocker)?
+  if !removed {
     return issue_ending(ctx, input.parsed, key, f"{key} was not blocked by {bkey}")
   }
-  writes.set_blocked_by(ctx, issue.id, remaining)?
   issue_ending(ctx, input.parsed, key, f"{key} is no longer blocked by {bkey}")
-}
-
-/// True when `issue` waits on `target` at any depth. Bounded at eight
-/// levels: deeper chains are not a thing a tracker should have.
-fn depends_on(ctx: pb.Client, issue: models.Issue, target: models.IssueId, depth: int) -> Result<bool, pb.CliError> {
-  if depth > 8 { return Ok(false) }
-  for b in issue.expand.blocked_by {
-    if b.id == target { return Ok(true) }
-    let full = fetch_issue_by_id(ctx, b.id)?
-    let deeper = depends_on(ctx, full, target, depth + 1)?
-    if deeper { return Ok(true) }
-  }
-  Ok(false)
-}
-
-fn fetch_issue_by_id(ctx: pb.Client, id: models.IssueId) -> Result<models.Issue, pb.CliError> {
-  let body = ctx.get(f"/api/collections/issues/records/{id}?expand=team,blocked_by")?
-  let mut full = models.Issue { .. }
-  if let Err(e) = json.Unmarshal(body.bytes(), &full) {
-    return Err(pb.failed(f"decoding issue: {e}"))
-  }
-  Ok(full)
 }
 
 /// Issues that name `issue` as a blocker, for the "Blocks:" line.

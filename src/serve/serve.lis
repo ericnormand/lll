@@ -568,6 +568,7 @@ fn board_mux(
   mux.HandleFunc("POST /release", gated(ctx, flashing(ctx, release_write)))
   mux.HandleFunc("POST /answer", gated(ctx, flashing(ctx, answer_write)))
   mux.HandleFunc("POST /labels", gated(ctx, flashing(ctx, labels_write)))
+  mux.HandleFunc("POST /blockers", gated(ctx, flashing(ctx, blockers_write)))
   mux.HandleFunc("POST /comment", gated(ctx, flashing(ctx, comment_write)))
   mux.HandleFunc("POST /bot", gated(ctx, flashing_with(ctx, bot_write)))
   mux.HandleFunc("POST /views/save", gated(ctx, flashing_with(ctx, views_save)))

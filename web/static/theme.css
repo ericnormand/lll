@@ -497,7 +497,9 @@ img.avatar { object-fit: cover; background: none; }
 .issue-blockers h2 span { color: var(--text-2); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .issue-blockers ul { list-style: none; margin: 0; padding: 0; }
 .issue-blockers li + li { border-top: 1px solid var(--border); }
-.issue-blockers a { display: flex; align-items: baseline; gap: 10px; padding: 10px 0; color: var(--text); text-decoration: none; }
+.issue-blockers li { display: flex; align-items: center; gap: 10px; }
+.issue-blockers li form { flex-shrink: 0; margin-left: auto; }
+.issue-blockers a { display: flex; min-width: 0; align-items: baseline; gap: 10px; padding: 10px 0; color: var(--text); text-decoration: none; }
 .issue-blockers a:hover .child-title { text-decoration: underline; text-underline-offset: 3px; }
 .blocker-hidden { padding: 10px 0; color: var(--text-2); font-size: 12.5px; }
 .issue-main h1 {

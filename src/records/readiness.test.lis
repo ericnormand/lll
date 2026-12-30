@@ -1,4 +1,12 @@
+import "go:github.com/escherize/lll/gopb"
+import "go:net/http"
+import "go:net/http/httptest"
+import "go:strconv"
+import "go:strings"
+
+import "config"
 import "models"
+import "pb"
 
 // LLL-900: unblock counts. A board is a list of (id, state, blocker ids).
 // Every issue on it sees the blockers that are also on it, the way an expand
@@ -180,4 +188,72 @@ fn an_issue_blocking_itself_does_not_free_itself() {
   ]))
   assert direct(counts, "a") == 1
   assert transitive(counts, "a") == 1
+}
+
+/// A server of made-up issues, each named by a letter and a number. `c1` waits
+/// on `c2`, `c2` on `c3`, without end. `x1` and `y1` both wait on `x2` and
+/// `y2`, and so on down to layer 5. Every read is sent to `reads`.
+fn blocker_graph(reads: Channel<string>) -> mut Ref<httptest.Server> {
+  httptest.NewServer(Some(http.HandlerFunc(|w, r| {
+    let id = r.URL.map_or("", |u| strings.TrimPrefix(u.Path, "/api/collections/issues/records/"))
+    let _ = reads.send(id)
+    let n = strconv.Atoi(strings.TrimLeft(id, "cxy")).unwrap_or(0)
+    let behind = if id.starts_with("c") {
+      [f"c{n + 1}"]
+    } else if n < 5 {
+      [f"x{n + 1}", f"y{n + 1}"]
+    } else {
+      []
+    }
+    let ids = strings.Join(behind.map(|b| f"\"{b}\""), ",")
+    let records = strings.Join(behind.map(|b| f"{{\"id\":\"{b}\"}}"), ",")
+    let _ = w.Write(f"{{\"id\":\"{id}\",\"blocked_by\":[{ids}],\"expand\":{{\"blocked_by\":[{records}]}}}}".bytes())
+  })))
+}
+
+fn graph_client(url: string) -> pb.Client {
+  // A local url gets a token only after the board check (LLL-925).
+  gopb.SetBoardVerdict(url, "")
+  // A made-up member token that expires in 2100.
+  let token = "eyJhbGciOiJIUzI1NiJ9.eyJjb2xsZWN0aW9uSWQiOiJwYmNfMzU3MjczOTM0OSIsImV4cCI6NDEwMjQ0NDgwMCwiaWQiOiJhYmMxMjNkZWY0NTZnaGkiLCJyZWZyZXNoYWJsZSI6ZmFsc2UsInR5cGUiOiJhdXRoIn0.sig"
+  pb.Client.new(config.given(config.Config { url, token, .. }, config.Sources { .. }, config.Env { .. }))
+}
+
+fn waiting_on(id: string, blockers: Slice<string>) -> models.Issue {
+  let mut issue = node(id, "todo", blockers)
+  issue.expand.blocked_by = blockers.map(|b| node(b, "todo", []))
+  issue
+}
+
+// Two issues in each layer share both blockers in the next, so the paths
+// double with each layer while the issues do not.
+#[test]
+fn shared_blockers_are_each_read_once() {
+  let reads = Channel.buffered<string>(4096)
+  let mut server = blocker_graph(reads)
+  defer server.Close()
+  let from = waiting_on("x0", ["x1", "y1"])
+  let assert Ok(found) = waits_on(graph_client(server.URL), from, models.IssueId("elsewhere"))
+  assert !found
+  reads.close()
+  let mut read: Slice<string> = []
+  for id in reads { read = read.append(id) }
+  assert strings.Join(read, " ") == "x1 y1 x2 y2 x3 y3 x4 y4 x5 y5"
+}
+
+#[test]
+fn a_long_chain_of_blockers_is_followed_to_its_end() {
+  let mut server = blocker_graph(Channel.buffered<string>(4096))
+  defer server.Close()
+  let assert Ok(found) = waits_on(graph_client(server.URL), waiting_on("c0", ["c1"]), models.IssueId("c30"))
+  assert found
+}
+
+// Giving up must never read as "no cycle".
+#[test]
+fn a_walk_past_the_limit_is_an_error() {
+  let mut server = blocker_graph(Channel.buffered<string>(4096))
+  defer server.Close()
+  let assert Err(e) = waits_on(graph_client(server.URL), waiting_on("c0", ["c1"]), models.IssueId("elsewhere"))
+  assert e.message.contains("cannot rule out a cycle")
 }

@@ -161,3 +161,11 @@ fn parent_edits_preserve_keep_set_and_clear() {
   assert !clear.is_empty()
   assert wire(clear, "") == "{\"parent\":\"\"}"
 }
+
+#[test]
+fn a_blocker_edit_names_only_its_own_blocker() {
+  let assert Ok(add) = json.Marshal(BlockerDelta { add: Some([models.IssueId("b")]), remove: None })
+  assert (add as string) == "{\"blocked_by+\":[\"b\"]}"
+  let assert Ok(remove) = json.Marshal(BlockerDelta { add: None, remove: Some([models.IssueId("b")]) })
+  assert (remove as string) == "{\"blocked_by-\":[\"b\"]}"
+}

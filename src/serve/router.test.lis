@@ -171,6 +171,7 @@ fn every_non_get_request_must_come_from_the_boards_own_origin() {
     "/create",
     "/claim",
     "/labels",
+    "/blockers",
     "/views/save",
     "/views/delete",
     "/login",

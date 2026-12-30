@@ -7,6 +7,7 @@ import "go:time"
 import "claims"
 import "models"
 import "pb"
+import "records"
 
 // Issue writes. An edit is an IssuePatch: every field says whether it
 // changes, so "not given" is Keep or None, never a sentinel string or a -1,
@@ -513,6 +514,60 @@ pub fn set_blocked_by(
     "blockers",
   )?
   Ok(())
+}
+
+/// One blocker added or removed. PocketBase applies it to the stored set
+/// under the issue's lock, so a blocker another writer changes at the same
+/// time, or one the caller cannot see, is kept.
+#[json]
+struct BlockerDelta {
+  #[json("blocked_by+", omitempty)]
+  add: Option<Slice<models.IssueId>>,
+  #[json("blocked_by-", omitempty)]
+  remove: Option<Slice<models.IssueId>>,
+}
+
+/// Record that `issue` waits on `blocker`; false when it already does, and
+/// nothing is written. Refuses a self-block, another team's issue, and a cycle
+/// (`blocker` already waits on `issue`, at any depth), since a cycle would
+/// make both un-ready forever. The dependency lives on the blocked issue: one
+/// relation field, no second collection. Both issues are ones `ctx` read,
+/// team expanded.
+pub fn add_blocker(
+  ctx: pb.Client,
+  caller: pb.Caller,
+  issue: models.Issue,
+  blocker: models.Issue,
+) -> Result<bool, pb.CliError> {
+  let key = f"{issue.expand.team.key}-{issue.number}"
+  let bkey = f"{blocker.expand.team.key}-{blocker.number}"
+  if issue.id == blocker.id { return Err(pb.failed(f"{key} cannot block itself")) }
+  if issue.blocked_by.find(|x| x == blocker.id).is_some() { return Ok(false) }
+  // The server refuses this too, but names the blocker by its record id.
+  if issue.team != blocker.team {
+    return Err(pb.failed(f"{key} is in {issue.expand.team.key} and {bkey} is in {blocker.expand.team.key}; a blocker stays inside one team"))
+  }
+  let cyclic = records.waits_on(ctx, blocker, issue.id)?
+  if cyclic {
+    return Err(pb.failed(f"{bkey} already waits on {key} (directly or through others); blocking {key} by {bkey} would be a cycle"))
+  }
+  let delta = BlockerDelta { add: Some([blocker.id]), remove: None }
+  let _ = update(ctx, caller, "issues", issue.id.string(), delta, "blockers")?
+  Ok(true)
+}
+
+/// Record that `issue` no longer waits on `blocker`; false when it did not,
+/// and nothing is written.
+pub fn remove_blocker(
+  ctx: pb.Client,
+  caller: pb.Caller,
+  issue: models.Issue,
+  blocker: models.Issue,
+) -> Result<bool, pb.CliError> {
+  if issue.blocked_by.find(|x| x == blocker.id).is_none() { return Ok(false) }
+  let delta = BlockerDelta { add: None, remove: Some([blocker.id]) }
+  let _ = update(ctx, caller, "issues", issue.id.string(), delta, "blockers")?
+  Ok(true)
 }
 
 /// Where an issue is being worked (TASK-205).

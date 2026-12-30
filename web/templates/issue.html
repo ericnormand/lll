@@ -34,7 +34,7 @@
     <!-- Title-edit state lives here, OUTSIDE #issue-detail (the SSE morph
          target): $edit_title / $title_draft survive every wholesale morph,
          and data-bind repopulates the re-created input from $title_draft. -->
-    <div class="issue-wrap" data-signals:edit_title="false" data-signals:title_draft="''" data-signals:edit_desc="false" data-signals:desc_draft="''" data-signals:desc_base="''" data-signals:child_title="''" data-signals:child_key="''" data-signals:emo_open="false" data-signals:emo_q="''" data-signals:lab_open="false" data-signals:lab_q="''" data-computed:lab_lc="$lab_q.trim().toLowerCase()" data-init="$child_key = crypto.getRandomValues(new Uint32Array(4)).join('-')">
+    <div class="issue-wrap" data-signals:edit_title="false" data-signals:title_draft="''" data-signals:edit_desc="false" data-signals:desc_draft="''" data-signals:desc_base="''" data-signals:blocker_key="''" data-signals:child_title="''" data-signals:child_key="''" data-signals:emo_open="false" data-signals:emo_q="''" data-signals:lab_open="false" data-signals:lab_q="''" data-computed:lab_lc="$lab_q.trim().toLowerCase()" data-init="$child_key = crypto.getRandomValues(new Uint32Array(4)).join('-')">
       <div class="issue-scroll">
         {{template "issue-detail" .Page}}
         {{template "issue-description" .Page.Description}}
@@ -64,6 +64,7 @@
 <form id="title-form" class="title-edit" style="display:none" data-show="$edit_title"><input type="hidden" name="key" value="{{.Key}}"><input name="title" type="text" autocomplete="off" aria-label="Issue title" data-bind:title_draft data-effect="$edit_title && setTimeout(() => el.focus(), 0)" data-on:keydown="evt.key === 'Escape' ? ($edit_title = false, setTimeout(() => document.querySelector('.title-edit-trigger')?.focus(), 0)) : evt.key === 'Enter' && (evt.preventDefault(), @post('/title', {contentType: 'form'}), evt.target.value.trim() && ($edit_title = false))" data-on:blur="$edit_title && ($edit_title = false, evt.target.value.trim() && @post('/title', {contentType: 'form'}))"></form>
 {{end}}
 {{template "issue-asks" .}}{{template "issue-blockers" .}}
+{{template "add-blocker-form" .}}
 {{template "issue-children" .}}
 {{template "add-child-form" .}}
 </div>
@@ -88,8 +89,17 @@
 
 {{define "issue-blockers"}}{{if or .Blockers .BlockersHiddenText}}<section class="issue-blockers" aria-labelledby="blockers-heading">
 <h2 id="blockers-heading">Blocked by{{if .BlockersSummary}} <span>{{.BlockersSummary}}</span>{{end}}</h2>
-<ul>{{range .Blockers}}<li><a href="{{.Href}}"><span class="child-state" role="img" aria-label="{{.StateLabel}}" title="{{.StateLabel}}">{{template "state-icon" .State}}</span><span class="child-key">{{.Key}}</span><span class="child-title">{{.Title}}</span></a></li>{{end}}{{if .BlockersHiddenText}}<li class="blocker-hidden">{{.BlockersHiddenText}}</li>{{end}}</ul>
+<ul>{{range .Blockers}}<li id="blocker-{{.Key}}"><a href="{{.Href}}"><span class="child-state" role="img" aria-label="{{.StateLabel}}" title="{{.StateLabel}}">{{template "state-icon" .State}}</span><span class="child-key">{{.Key}}</span><span class="child-title">{{.Title}}</span></a>{{if not $.ClaimReadOnly}}<form><input type="hidden" name="key" value="{{$.Key}}"><input type="hidden" name="blocker" value="{{.Key}}"><button type="button" class="btn" aria-label="Remove blocker {{.Key}}" data-on:click="@post('/blockers', {contentType: 'form'})">Remove</button></form>{{end}}</li>{{end}}{{if .BlockersHiddenText}}<li class="blocker-hidden">{{.BlockersHiddenText}}</li>{{end}}</ul>
 </section>{{end}}{{end}}
+
+{{/* Its own define, because the first blocker is added when there is no
+     "Blocked by" section yet. The draft lives on .issue-wrap, like
+     "Add child"; the server clears it only on success. */}}
+{{define "add-blocker-form"}}{{if not .ClaimReadOnly}}<form id="add-blocker-form" class="add-line-form" data-on:submit="evt.preventDefault(); $blocker_key.trim() && @post('/blockers', {contentType: 'form'})">
+<input type="hidden" name="key" value="{{.Key}}">
+<input type="hidden" name="on" value="true">
+<input id="add-blocker-key" type="text" name="blocker" placeholder="Add blocker by key, such as {{.TeamKey}}-12…" autocomplete="off" aria-label="Add blocker by issue key" data-bind:blocker_key>
+</form>{{end}}{{end}}
 
 {{define "issue-children"}}{{if .Children}}<section class="issue-children" aria-labelledby="children-heading">
 <h2 id="children-heading">Children <span>{{.ChildrenProgress}}</span></h2>
@@ -100,7 +110,7 @@
      idempotency key live in signals on .issue-wrap (plus data-preserve-attr
      on the hidden input) so live #issue-detail morphs preserve both and a
      retried submit never creates a duplicate child. */}}
-{{define "add-child-form"}}{{if not .ClaimReadOnly}}<form id="add-child-form" class="add-child-form" data-on:input="$child_key = crypto.getRandomValues(new Uint32Array(4)).join('-')" data-on:submit="evt.preventDefault(); $child_title.trim() && @post('/create', {contentType: 'form'})">
+{{define "add-child-form"}}{{if not .ClaimReadOnly}}<form id="add-child-form" class="add-line-form" data-on:input="$child_key = crypto.getRandomValues(new Uint32Array(4)).join('-')" data-on:submit="evt.preventDefault(); $child_title.trim() && @post('/create', {contentType: 'form'})">
 <input type="hidden" name="idempotency_key" data-bind:child_key data-preserve-attr="value">
 <input type="hidden" name="team" value="{{.TeamKey}}">
 <input type="hidden" name="parent" value="{{.Key}}">

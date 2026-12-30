@@ -4,6 +4,7 @@ member's teams. Pages, search, raw markdown and the live stream carry no key,
 name or issue of a hidden team; writes run as the viewer; a read-only viewer
 cannot write; a bot's cookie is capped by its owner; the board token is
 unchanged."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import hmac
 import http.cookiejar
@@ -617,6 +618,73 @@ with tempfile.TemporaryDirectory(prefix='lll-545-') as directory:
             assert 'draggable="false"' in arch_page, f'{label} card missing draggable="false"'
             assert ('Save view' in arch_page) == sees_save, f'{label} Save view mismatch'
             assert ('id="fav-star"' in page('/t/ARCH/issue/ARCH-1', tok)[1]) == sees_save, f'{label} fav-star mismatch'
+
+        # --- blockers: edited from the issue page, with the CLI's rules ---
+        aw_rec, aw_tok = member('blocker-writer', scope='teams', teams=[alpha['id']], mode='rw')
+        _, aro_tok = member('blocker-reader', scope='teams', teams=[alpha['id']], mode='ro')
+        waits, first, second, third = [issue(alpha, f'blocker probe {n}') for n in range(4)]
+        key, k1, k2, k3 = [f"ALPHA-{i['number']}" for i in (waits, first, second, third)]
+        # A hidden blocker, as a board from before LLL-631 can still hold.
+        plant('issues', waits['id'], 'blocked_by', [ib['id']])
+
+        def blockers(rec=waits):
+            return sorted(call(api, f"/api/collections/issues/records/{rec['id']}", token=su)[1]['blocked_by'])
+
+        def block(blocker, tok=aw_tok, target=key, on='true'):
+            code, text = flash('/blockers', tok, {'key': target, 'blocker': blocker, 'on': on})
+            assert code == 200, (code, text)
+            return text
+
+        def refused(want, *args, rec=waits, **kwargs):
+            before, text = blockers(rec), block(*args, **kwargs)
+            assert want in text and ' hidden role="alert"' not in text and 'blocker_key' not in text, (want, text)
+            assert blockers(rec) == before, (want, 'changed the blockers')
+            return text
+
+        text = block(f' #{k1.lower()} ')
+        assert ' hidden role="alert"' in text and '"blocker_key": ""' in text and f'blocked by {k1}' in text, text
+        assert blockers() == sorted([ib['id'], first['id']]), 'adding a blocker lost the hidden one'
+        audit = call(api, f"/api/collections/audit_events/records?filter=(record='{waits['id']}')&perPage=20", token=su)[1]['items']
+        assert any('blocked_by' in e['changes'] and e['actor'] == aw_rec['id'] for e in audit), audit
+        # A resent add is a success that changes nothing, as in the CLI.
+        text = block(k1)
+        assert ' hidden role="alert"' in text and '"blocker_key": ""' in text and f'already blocked by {k1}' in text, text
+        assert blockers() == sorted([ib['id'], first['id']]), 'a repeated add changed the blockers'
+        refused(f'{key} cannot block itself', key)
+        block(k2, target=k1)
+        refused(f'{key} already waits on {k2}', key, target=k2, rec=second)
+        # A cycle of any length is refused: here twelve issues, end to end.
+        chain = [issue(alpha, f'chain probe {n}') for n in range(12)]
+        for rec, after in zip(chain, chain[1:]):
+            code, rec, _ = call(api, f"/api/collections/issues/records/{rec['id']}", {'blocked_by': [after['id']]}, su, method='PATCH')
+            assert code == 200, rec
+        head, tail = [f"ALPHA-{i['number']}" for i in (chain[0], chain[-1])]
+        refused(f'{head} already waits on {tail}', head, target=tail, rec=chain[-1])
+        refused('is not an issue key', 'what blocks this')
+        refused('is not an issue key', '')
+        # A hidden key answers as a missing one does, to add and to remove.
+        for on in ['true', '']:
+            hidden = refused('there is no issue BETA-1 that you can see', 'BETA-1', on=on)
+            assert hidden.replace('BETA-1', 'NOPE-1') == refused('there is no issue NOPE-1', 'NOPE-1', on=on)
+        assert 'was not blocked by' in block(k3, on='') and blockers() == sorted([ib['id'], first['id']])
+        # Visible to this login, but in another team: refused with the reason.
+        refused('BETA-1 is in BETA; a blocker stays inside one team', 'BETA-1', target=k3, tok=wide_tok, rec=third)
+        code, text = flash('/blockers', aro_tok, {'key': key, 'blocker': k3, 'on': 'true'})
+        assert code == 403 and k3 not in text, (code, text)
+        # Two people add at the same moment: both blockers stay, every time.
+        for _ in range(5):
+            with ThreadPoolExecutor(2) as pool:
+                list(pool.map(block, [k2, k3]))
+            assert blockers() == sorted([ib['id'], first['id'], second['id'], third['id']]), 'a concurrent add was lost'
+            with ThreadPoolExecutor(2) as pool:
+                list(pool.map(lambda k: block(k, on=''), [k2, k3]))
+            assert blockers() == sorted([ib['id'], first['id']]), 'a concurrent removal was lost'
+        body = page(f'/t/ALPHA/issue/{key}', aw_tok)[1]
+        assert f'aria-label="Remove blocker {k1}"' in body and '1 blocker you cannot see' in body, body
+        assert body.count('aria-label="Remove blocker ') == 1 and ib['id'] not in body
+        assert 'Remove blocker' not in page(f'/t/ALPHA/issue/{key}', aro_tok)[1]
+        block(k1, on='')
+        assert blockers() == [ib['id']], 'removing a blocker lost the hidden one'
     finally:
         for proc in streams:
             proc.terminate()

@@ -535,6 +535,33 @@ fn labels_write(_ctx: pb.Client, v: Viewing, r: mut Ref<http.Request>) -> Result
   patch_issue(who, active, writes.IssuePatch { labels, ..writes.IssuePatch.unchanged() }, said)
 }
 
+/// Add (`on=true`) or remove (anything else, like labels_write) the one
+/// blocker whose key is `blocker`. Its rules are the CLI's, in
+/// writes.add_blocker. The blocker is read as the viewer, so a hidden issue
+/// answers exactly as a missing one, for both.
+fn blockers_write(_ctx: pb.Client, v: Viewing, r: mut Ref<http.Request>) -> Result<string, pb.CliError> {
+  let typed = strings.TrimPrefix(strings.TrimSpace(r.PostFormValue("blocker")), "#")
+  if records.split_issue_key(typed).is_err() {
+    return Err(pb.failed(f"'{typed}' is not an issue key; type one such as ENG-12"))
+  }
+  let who = acting_as(v)?
+  let issue = records.active_issue(who.issue(r.PostFormValue("key"))?)?.issue()
+  let blocker = who.issue(typed).map_err(|e| {
+    if e.kind == pb.ErrorKind.NotFound { e.with_message(f"there is no issue {typed} that you can see") } else { e }
+  })?
+  let bkey = f"{blocker.expand.team.key}-{blocker.number}"
+  if r.PostFormValue("on") != "true" {
+    let removed = writes.remove_blocker(who.reads, who.caller, issue, blocker)?
+    let said = if removed { f"no longer blocked by {bkey}" } else { f"was not blocked by {bkey}" }
+    return Ok(issue_toast(issue, said))
+  }
+  let added = writes.add_blocker(who.reads, who.caller, issue, blocker)?
+  // Already there is a success, as in the CLI: a resent POST may follow an
+  // add that worked. Only a refused key stays in the field, to be corrected.
+  let said = if added { f"blocked by {bkey}" } else { f"already blocked by {bkey}" }
+  Ok(signals_event("{\"blocker_key\": \"\"}") + issue_toast(issue, said))
+}
+
 fn comment_write(ctx: pb.Client, v: Viewing, r: mut Ref<http.Request>) -> Result<string, pb.CliError> {
   let key = r.PostFormValue("key")
   let body = strings.TrimSpace(r.PostFormValue("body"))

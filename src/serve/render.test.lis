@@ -298,6 +298,32 @@ fn issue_blockers_order_open_before_finished_and_hide_unexpanded_details() {
   let assert Ok(empty_html) = render("issue-detail", IssueVM { key: "ENG-6", title: "Clear", .. })
   assert !empty_html.contains("issue-blockers")
   assert !empty_html.contains("Blocked by")
+  // Its first blocker still has a place to be added.
+  assert empty_html.contains("aria-label=\"Add blocker by issue key\"")
+}
+
+// A visible blocker has a named Remove button; a hidden one is only a count.
+// A login that cannot write gets neither the buttons nor the field.
+#[test]
+fn issue_blocker_controls_follow_what_the_reader_may_change() {
+  let mut seen = models.Issue { id: "b1", number: 1, title: "Seen", state_wire: "todo", .. }
+  seen.expand.team.key = "ENG"
+  let mut issue = models.Issue { id: "i1", number: 3, blocked_by: ["b1", "secret-1"], .. }
+  issue.expand.team.key = "ENG"
+  issue.expand.blocked_by = [seen]
+  let bvm = blockers_vm(issue)
+  let writer = IssueVM {
+    key: "ENG-3", title: "Blocked", team_key: "ENG",
+    blockers: bvm.items, blockers_hidden_text: bvm.hidden_text, blockers_summary: bvm.summary,
+    ..
+  }
+  let assert Ok(html) = render("issue-detail", writer)
+  assert strings.Count(html, "aria-label=\"Remove blocker ") == 1
+  assert html.contains("aria-label=\"Remove blocker ENG-1\"")
+  assert html.contains("id=\"add-blocker-form\"")
+  let assert Ok(read_only) = render("issue-detail", IssueVM { claim_read_only: true, ..writer })
+  assert read_only.contains("ENG-1") && read_only.contains("1 blocker you cannot see")
+  assert !read_only.contains("Remove blocker") && !read_only.contains("add-blocker-form")
 }
 
 // LLL-1019: comment box has accessible name; answer form binds Cmd/Ctrl+Enter

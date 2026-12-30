@@ -1,4 +1,7 @@
+import "go:encoding/json"
+
 import "models"
+import "pb"
 
 /// What stands between an issue and "ready" for this reader (LLL-672).
 pub struct Blockers {
@@ -122,4 +125,41 @@ fn cascade(
     }
   }
   freed
+}
+
+/// The most issues one waits_on walk reads. Past it the answer is an error,
+/// never "no": a walk cut short has not shown that there is no cycle.
+const WAITS_ON_LIMIT = 1000
+
+/// True when `issue` waits on `target` at any depth. Each issue is read at
+/// most once, however many paths lead to it, so the walk ends on any graph.
+/// Reads as `ctx`: a blocker the caller may not see ends its branch.
+pub fn waits_on(ctx: pb.Client, issue: models.Issue, target: models.IssueId) -> Result<bool, pb.CliError> {
+  let mut seen = Map.new<models.IssueId, bool>()
+  seen[issue.id] = true
+  let mut queue = issue.expand.blocked_by.map(|b| b.id)
+  let mut reads = 0
+  while !queue.is_empty() {
+    let next = queue[0]
+    queue = queue[1..]
+    if next == target { return Ok(true) }
+    if seen.get(next).is_some() { continue }
+    seen[next] = true
+    if reads == WAITS_ON_LIMIT {
+      return Err(pb.failed(f"cannot rule out a cycle: more than {WAITS_ON_LIMIT} issues stand behind this blocker; nothing was changed"))
+    }
+    reads += 1
+    let full = fetch_issue_by_id(ctx, next)?
+    queue = queue.append(full.expand.blocked_by.map(|b| b.id)...)
+  }
+  Ok(false)
+}
+
+fn fetch_issue_by_id(ctx: pb.Client, id: models.IssueId) -> Result<models.Issue, pb.CliError> {
+  let body = ctx.get(f"/api/collections/issues/records/{id}?expand=team,blocked_by")?
+  let mut full = models.Issue { .. }
+  if let Err(e) = json.Unmarshal(body.bytes(), &full) {
+    return Err(pb.failed(f"decoding issue: {e}"))
+  }
+  Ok(full)
 }
