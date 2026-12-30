@@ -1,0 +1,171 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+  push:
+    branches: [nightly]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+
+env:
+  UPSTREAM: escherize/lll
+
+jobs:
+  # The commit is the same for the same upstream commit and the same changes,
+  # because the committer and the dates are fixed. So its tag shows if it exists.
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    outputs:
+      commit: ${{ steps.compose.outputs.commit }}
+      sums: ${{ steps.compose.outputs.sums }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: our-board
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Put our changes on upstream's newest commit that passed its gate
+        id: compose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_COMMITTER_NAME: nightly
+          GIT_COMMITTER_EMAIL: nightly@users.noreply.github.com
+        run: |
+          git fetch --no-tags "https://github.com/$UPSTREAM.git" main:refs/heads/base
+          base=
+          for sha in $(git rev-list --first-parent -n 20 base); do
+            gate=$(gh api "repos/$UPSTREAM/commits/$sha/check-runs?check_name=gate" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion] | unique | join(",")')
+            if [ "$gate" = success ]; then base=$sha; break; fi
+            echo "::notice::not $sha, its gate: ${gate:-no result}"
+          done
+          [ -n "$base" ] || { echo "::warning::no commit of upstream's last 20 passed its gate"; exit 1; }
+          git branch -f base "$base"
+          ours=$(git rev-parse HEAD)
+          git switch -c board
+          git rebase --committer-date-is-author-date base
+          commit=$(git rev-parse HEAD)
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/board-$commit" --silent 2>/dev/null; then
+            echo "::notice::board-$commit is already published"
+            exit 0
+          fi
+          mkdir "$RUNNER_TEMP/source"
+          git bundle create "$RUNNER_TEMP/source/board.bundle" board
+          # Without changes of ours there is no such bundle: git refuses an empty one.
+          [ "$base" = "$commit" ] || git bundle create "$RUNNER_TEMP/source/changes.bundle" base..board
+          {
+            echo "Built on $UPSTREAM $base, with these changes on top (\`our-board\` $ours):"
+            echo
+            git log --reverse --format='- %s' base..board
+            echo
+            echo "\`changes.bundle\` has the commits. The tag itself points at the nightly workflow, not at this code."
+          } > "$RUNNER_TEMP/source/notes.md"
+          cat "$RUNNER_TEMP/source/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "sums=$(cd "$RUNNER_TEMP/source" && sha256sum -- * | tr '\n' ';')" >> "$GITHUB_OUTPUT"
+      - if: steps.compose.outputs.commit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: source-${{ steps.compose.outputs.commit }}
+          path: ${{ runner.temp }}/source/
+          retention-days: 7
+          if-no-files-found: error
+
+  # The parts of upstream's gate that matter for a Linux server, and the build.
+  # Each uploads a result only when it passed, under a name with the commit, so
+  # that a rerun can't take a result of another commit. No caches: code from one
+  # night could write what a later night builds with.
+  part:
+    name: ${{ matrix.name }}
+    needs: compose
+    if: needs.compose.outputs.commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: unit, run: "mise run build ::: test", browser: false }
+          - { name: core, run: mise run e2e-core, browser: false }
+          - { name: standalone, run: E2E_SHARD=1/1 mise run e2e-standalone && mise run e2e-up, browser: true }
+          - { name: web, run: mise run e2e-web, browser: true }
+          - name: binary
+            browser: false
+            run: |
+              mkdir "$RUNNER_TEMP/context"
+              mise exec -- bash scripts/prepare-deploy-context.sh "$RUNNER_TEMP/context"
+              cd "$RUNNER_TEMP/context"
+              mise trust
+              mise exec -- bash scripts/build-ci-binary.sh linux amd64 "$RUNNER_TEMP/result"
+              cd "$RUNNER_TEMP/result"
+              mv SHA256SUMS lll-linux-amd64.sha256
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: source-${{ needs.compose.outputs.commit }}
+          path: ${{ runner.temp }}/source
+      - name: Check out the composed commit
+        run: |
+          git clone -q -b board "$RUNNER_TEMP/source/board.bundle" .
+          [ "$(git rev-parse HEAD)" = "${{ needs.compose.outputs.commit }}" ]
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
+        with:
+          install: false
+          cache: false
+      - run: mise trust && mise install
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - if: matrix.browser
+        uses: ./.github/actions/setup-browser
+      - name: Run
+        timeout-minutes: 45
+        run: |
+          ${{ matrix.run }}
+      - run: mkdir -p "$RUNNER_TEMP/result" && touch "$RUNNER_TEMP/result/${{ matrix.name }}.ok"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: result-${{ needs.compose.outputs.commit }}-${{ matrix.name }}
+          path: ${{ runner.temp }}/result/
+          retention-days: 7
+
+  # The only job that can write, and it runs no code from the source.
+  publish:
+    needs: [compose, part]
+    if: needs.compose.outputs.commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: all
+          pattern: '*-${{ needs.compose.outputs.commit }}*'
+      - name: Publish only when every part passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.compose.outputs.commit }}
+          SUMS: ${{ needs.compose.outputs.sums }}
+        run: |
+          for part in unit core standalone web binary; do
+            [ -f "all/result-$COMMIT-$part/$part.ok" ] || { echo "::warning::$part did not pass, so nothing is published"; exit 1; }
+          done
+          cd "all/source-$COMMIT"
+          tr ';' '\n' <<< "$SUMS" | sed '/^$/d' > ../sums
+          sha256sum -c ../sums
+          cd "../result-$COMMIT-binary"
+          sha256sum -c lll-linux-amd64.sha256
+          files=(lll-linux-amd64 lll-linux-amd64.sha256)
+          [ ! -f "../source-$COMMIT/changes.bundle" ] || files+=("../source-$COMMIT/changes.bundle")
+          gh release create "board-$COMMIT" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "board-$COMMIT" --notes-file "../source-$COMMIT/notes.md" "${files[@]}"
