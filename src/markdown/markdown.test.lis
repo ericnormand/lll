@@ -1,7 +1,7 @@
 import "go:strings"
 
 fn md(src: string) -> string {
-  md_html(src) as string
+  md_html(src, []) as string
 }
 
 #[test]

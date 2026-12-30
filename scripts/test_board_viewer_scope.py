@@ -261,6 +261,23 @@ with tempfile.TemporaryDirectory(prefix='lll-545-') as directory:
         assert_clean(scoped_board.read_text(), 'scoped board stream')
         assert_clean(scoped_issue.read_text(), 'scoped issue stream')
 
+        # --- issue keys in text link only to teams the viewer sees ---
+        linked = issue(alpha, 'linked')
+        path = f"/api/lll/issues/{linked['id']}/asks"
+        assert call(api, path, {'question': 'ask ALPHA-1 BETA-1'}, rw_tok)[0] == 200
+        call(api, '/api/collections/comments/records', {'issue': linked['id'], 'body': 'said ALPHA-1 BETA-1'}, su)
+        linked_url = f"/t/ALPHA/issue/ALPHA-{linked['number']}"
+        live = [(tok, stream(f"/events?page=issue&key=ALPHA-{linked['number']}", tok, name)) for tok, name in [(full, 'k-full'), (rw_tok, 'k-rw')]]
+        call(api, f"/api/collections/issues/records/{linked['id']}", {'description': 'text ALPHA-1 BETA-1'}, su, 'PATCH')
+        for tok, out in live:
+            other = '<a href="/issue/BETA-1">BETA-1</a>' if tok == full else 'BETA-1'
+            wait_for(out, 'text <a')
+            for word in ['text', 'said', 'ask']:
+                want = f'{word} <a href="/issue/ALPHA-1">ALPHA-1</a> {other}<'
+                wait_for(out, want)
+                assert want in page(linked_url, tok)[1], want
+            assert want in page('/t/ALPHA/attention', tok)[1], want
+
         # --- writes: attributed to the viewer, kept inside its teams ---
         def flash(path, tok, body):
             code, text, _ = page(path, tok, body)

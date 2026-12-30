@@ -559,8 +559,8 @@ img.avatar { object-fit: cover; background: none; }
 .md pre { background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; overflow-x: auto; }
 .md pre code { border: none; background: none; padding: 0; }
 /* Prose links share one voice in rendered Markdown, help and empty states. */
-.md a, .prose-link, .prop .v a { color: var(--accent); text-decoration: none; }
-.md a:hover, .prose-link:hover, .prop .v a:hover { text-decoration: underline; }
+.md a, .ask-question a, .prose-link, .prop .v a { color: var(--accent); text-decoration: none; }
+.md a:hover, .ask-question a:hover, .prose-link:hover, .prop .v a:hover { text-decoration: underline; }
 .md ul, .md ol { margin: 0 0 6px; padding-left: 20px; }
 .md blockquote { margin: 0 0 6px; padding-left: 10px; border-left: 2px solid var(--border-strong); color: var(--text-2); }
 .md h1, .md h2, .md h3 { font-size: 13px; font-weight: 600; margin: 8px 0 4px; }

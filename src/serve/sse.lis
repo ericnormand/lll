@@ -40,6 +40,8 @@ struct Broadcast {
   reader: string,
   payload: string,
   description: Option<string>,
+  /// The teams whose issue keys the description links (team_keys).
+  teams: Slice<string>,
   client_id: int,
 }
 
@@ -126,7 +128,8 @@ fn deliver(clients: Slice<SseClient>, msg: Broadcast) -> Slice<SseClient> {
   let mut result = clients.clone()
   let mut hash = ""
   if let Some(source) = msg.description {
-    hash = fmt.Sprintf("%x", sha256.Sum256(source.bytes()))
+    // The reader's teams decide which issue keys link, so they count too.
+    hash = fmt.Sprintf("%x", sha256.Sum256(f"{msg.teams.join(",")}\n{source}".bytes()))
   }
   let mut description_patch: Option<string> = None
   for i in 0..result.length() {
@@ -138,7 +141,7 @@ fn deliver(clients: Slice<SseClient>, msg: Broadcast) -> Slice<SseClient> {
     let mut payload = msg.payload
     if changed {
       if description_patch.is_none() {
-        let Ok(html) = render("issue-description", markdown.md_html(msg.description.unwrap_or(""))) else {
+        let Ok(html) = render("issue-description", markdown.md_html(msg.description.unwrap_or(""), msg.teams)) else {
           continue
         }
         description_patch = Some(patch_event(html))
@@ -713,12 +716,12 @@ fn issue_for_reader(hub: Hub, reader: Reader, key: string, client_id: int) -> Re
   let html = render("issue-update", vm)?
   let _ = hub.broadcast.send(Broadcast {
     scope: f"issue:{key}", reader: reader.key, payload: patch_event(html),
-    description: Some(description), client_id,
+    description: Some(description), teams: vm.team_keys, client_id,
   })
   if found.is_some() {
     // The board shows no comments, so only the issue's own page gets them.
     let comments = thread.receive().unwrap_or(Err(pb.failed("reading the comments stopped")))?
-    let html = render("comments", comments_vm(comments.map(|c| comment_vm(shown.comment(c)))))?
+    let html = render("comments", comments_vm(comments.map(|c| comment_vm(shown.comment(c), vm.team_keys))))?
     let _ = hub.broadcast.send(
       Broadcast { scope: f"issue:{key}", reader: reader.key, payload: patch_event(html), client_id, .. },
     )

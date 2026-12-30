@@ -91,7 +91,7 @@ fn doc_vm(d: models.Doc, team_key: string) -> DocVM {
       let key = f"{i.expand.team.key}-{i.number}"
       DocIssueVM { key, title: i.title, href: f"/issue/{key}" }
     }),
-    body: markdown.md_html(d.body),
+    body: markdown.md_html(d.body, []),
     body_md: d.body,
     team_key,
   }

@@ -148,14 +148,14 @@ fn decoded_comment(record: string) -> models.Comment {
 fn bot_comment_shows_via_owner_only_when_the_owner_was_expanded() {
   let owned = comment_vm(decoded_comment(
     "{\"id\":\"c1\",\"author\":\"b1\",\"body\":\"hi\",\"expand\":{\"author\":{\"id\":\"b1\",\"name\":\"bot-ci\",\"kind\":\"bot\",\"owner\":\"m1\",\"expand\":{\"owner\":{\"id\":\"m1\",\"name\":\"alice\",\"email\":\"a@x.invalid\"}}}}}",
-  ))
+  ), [])
   // The owner the caller may not read: PocketBase drops it from expand.
   let hidden = comment_vm(decoded_comment(
     "{\"id\":\"c2\",\"author\":\"b1\",\"body\":\"hi\",\"expand\":{\"author\":{\"id\":\"b1\",\"name\":\"bot-ci\",\"kind\":\"bot\",\"owner\":\"m1\"}}}",
-  ))
+  ), [])
   let person = comment_vm(decoded_comment(
     "{\"id\":\"c3\",\"author\":\"m1\",\"body\":\"hi\",\"expand\":{\"author\":{\"id\":\"m1\",\"name\":\"alice\",\"kind\":\"person\"}}}",
-  ))
+  ), [])
   assert owned.via == "alice" && owned.avatar.bot
   assert hidden.via == "" && hidden.avatar.bot
   assert person.via == "" && !person.avatar.bot
@@ -190,25 +190,25 @@ fn a_card_needs_a_human_while_an_ask_is_open() {
   settled.expand.asks_via_issue = [closed]
   assert card_vm(settled).ask == ""
   assert card_vm(models.Issue { id: "i3", number: 3, state_wire: "todo", .. }).ask == ""
-  let shown = ask_vm(asker)
+  let shown = ask_vm(asker, [])
   assert shown.asker == "Alpha (via wt-a)" && shown.target == "" && shown.question == "Flag it?"
   // An asker the viewer could not expand is hidden, never blank.
-  assert ask_vm(models.IssueAsk { asker: "m9", status: "open", .. }).asker == "hidden member"
+  assert ask_vm(models.IssueAsk { asker: "m9", status: "open", .. }, []).asker == "hidden member"
 }
 
 /// LLL-837: the page names a deleted asker as the ask stored them.
 #[test]
 fn the_page_names_a_deleted_asker_as_stored() {
   let orphan = models.IssueAsk { id: "a1", status: "open", question: "Flag it?", asker_name: "Alpha", .. }
-  assert ask_vm(orphan).asker == "Alpha (former member)"
-  assert ask_vm(models.IssueAsk { id: "a2", status: "open", .. }).asker == "an administrator"
+  assert ask_vm(orphan, []).asker == "Alpha (former member)"
+  assert ask_vm(models.IssueAsk { id: "a2", status: "open", .. }, []).asker == "an administrator"
 }
 
 #[test]
 fn board_byline_shows_recorded_agent_on_comments_and_cards() {
   let comment = comment_vm(decoded_comment(
     "{\"agent\":\"worker-1\",\"expand\":{\"author\":{\"name\":\"alice\",\"kind\":\"person\"}}}",
-  ))
+  ), [])
   assert comment.author == "alice (via worker-1)"
   let mut claim = models.Claim { issue: "i1", agent: "worker-1", .. }
   claim.expand.member.name = "alice"
@@ -216,7 +216,7 @@ fn board_byline_shows_recorded_agent_on_comments_and_cards() {
   assert card.claim_holder == "alice" && card.claim_agent == "worker-1"
   let assert Ok(html) = render("card", card)
   assert html.contains("Claimed: alice · via worker-1")
-  assert comment_vm(decoded_comment("{\"expand\":{\"author\":{\"name\":\"alice\"}}}")).author == "alice"
+  assert comment_vm(decoded_comment("{\"expand\":{\"author\":{\"name\":\"alice\"}}}"), []).author == "alice"
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn answer_shortcut_and_comment_label_render_in_templates() {
 
   let assert Ok(asks) = render("issue-asks", IssueVM {
     key: "ENG-1",
-    asks: [AskVM { id: "a1", question: "Ready?", asker: "bot", target: "", age: "just now", age_time: AgeVM { text: "just now", .. } }],
+    asks: [AskVM { id: "a1", question: "Ready?", question_html: "Ready?", asker: "bot", target: "", age: "just now", age_time: AgeVM { text: "just now", .. } }],
     ..
   })
   assert asks.contains("el.form.requestSubmit()")
@@ -355,11 +355,11 @@ fn ages_render_time_tags_with_utc_titles_and_keep_raw_unchanged() {
   let assert Ok(table_html) = render("issues-table", IssuesVM { cols: issue_cols(ViewQuery { .. }, "/t/ENG/issues"), groups: [IssueGroupVM { rows: [card], .. }], .. })
   assert strings.Count(table_html, age_html) == 2
 
-  let cmt = comment_vm(decoded_comment(f"{{\"id\":\"c1\",\"created\":\"{ts}\",\"body\":\"hi\",\"expand\":{{\"author\":{{\"name\":\"alice\"}}}}}}"))
+  let cmt = comment_vm(decoded_comment(f"{{\"id\":\"c1\",\"created\":\"{ts}\",\"body\":\"hi\",\"expand\":{{\"author\":{{\"name\":\"alice\"}}}}}}"), [])
   let assert Ok(cmt_html) = render("comments", comments_vm([cmt]))
   assert cmt_html.contains(f"<a class=\"comment-link\" href=\"#comment-c1\">{age_html}</a>")
 
-  let ask = ask_vm(models.IssueAsk { id: "a1", status: "open", question: "When?", created: ts, .. })
+  let ask = ask_vm(models.IssueAsk { id: "a1", status: "open", question: "When?", created: ts, .. }, [])
   let assert Ok(detail_html) = render("issue-detail", IssueVM {
     key: "ENG-7", title: "Age check",
     claim_id: "cl1", claim_holder: "alice", claim_age: a.text, claim_age_time: a,
@@ -501,13 +501,13 @@ fn issue_tab_title_includes_issue_title_and_updates_live() {
 fn bot_comment_runs_fold_at_five_while_preserving_human_and_raw() {
   let make_bot = |id: string, body: string| comment_vm(decoded_comment(
     f"{{\"id\":\"{id}\",\"author\":\"b1\",\"body\":\"{body}\",\"expand\":{{\"author\":{{\"id\":\"b1\",\"name\":\"bot-ci\",\"kind\":\"bot\"}}}}}}",
-  ))
+  ), [])
   let make_bot_server = |id: string, body: string| comment_vm(decoded_comment(
     f"{{\"id\":\"{id}\",\"author\":\"b1\",\"server_record\":true,\"body\":\"{body}\",\"expand\":{{\"author\":{{\"id\":\"b1\",\"name\":\"bot-ci\",\"kind\":\"bot\"}}}}}}",
-  ))
+  ), [])
   let make_person = |id: string, body: string| comment_vm(decoded_comment(
     f"{{\"id\":\"{id}\",\"author\":\"m1\",\"body\":\"{body}\",\"expand\":{{\"author\":{{\"id\":\"m1\",\"name\":\"alice\",\"kind\":\"person\"}}}}}}",
-  ))
+  ), [])
 
   let four = [make_bot("b1", "step 1"), make_bot("b2", "step 2"), make_bot("b3", "step 3"), make_bot("b4", "step 4")]
   let assert Ok(short_html) = render("comments", comments_vm(four))

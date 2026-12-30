@@ -65,7 +65,7 @@
   </div>
   {{if .Asks}}<div class="att-asks">{{range .Asks}}<div class="ask" id="ask-{{.Id}}">
     <p class="meta"><b>{{.Asker}}</b> asked{{if .Target}} {{.Target}}{{end}} · {{template "age" .AgeTime}}</p>
-    <p class="ask-question">{{.Question}}</p>
+    <p class="ask-question">{{.QuestionHtml}}</p>
     {{if not $.ReadOnly}}<form id="answer-form-{{.Id}}" class="ask-answer" data-on:submit="evt.preventDefault(); @post('/answer', {contentType: 'form'})"><input type="hidden" name="key" value="{{$.Key}}"><input type="hidden" name="ask" value="{{.Id}}"><textarea name="answer" required aria-label="Answer {{$.Key}}" placeholder="Answer…" data-bind="answer_{{.Id}}" data-on:keydown="(evt.metaKey || evt.ctrlKey) &amp;&amp; evt.key === 'Enter' &amp;&amp; (evt.preventDefault(), el.form.requestSubmit())"></textarea><button type="submit" class="btn primary">Answer</button></form>{{end}}
   </div>{{end}}</div>{{end}}
 </li>{{end}}
