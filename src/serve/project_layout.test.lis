@@ -28,4 +28,6 @@ fn switcher_requires_single_values_in_every_filter() {
     let multi = view_query_toggle(view_query_toggle(ViewQuery { .. }, dim, "one"), dim, "two")
     assert !project_layout("ENG", multi, "board").visible
   }
+  // The list would show every issue.
+  assert !project_layout("ENG", ViewQuery { needs: "human", .. }, "board").visible
 }

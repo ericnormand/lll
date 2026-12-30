@@ -10,8 +10,8 @@ pub struct ProjectLayoutVM {
 
 fn project_layout(team_key: string, q: ViewQuery, active: string) -> ProjectLayoutVM {
   let project = if csv(q.project).length() == 1 { q.project } else { "" }
-  // The list can represent one value per filter dimension.
-  let visible = [q.state, q.assignee, q.label, q.prio, q.project].all(|v| csv(v).length() <= 1)
+  // The list can represent one value per filter dimension, and has no `needs`.
+  let visible = q.needs == "" && [q.state, q.assignee, q.label, q.prio, q.project].all(|v| csv(v).length() <= 1)
   ProjectLayoutVM {
     project,
     list_href: view_query_href(issues_base(team_key), q),
