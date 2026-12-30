@@ -62,6 +62,8 @@ STATE_TYPES_ALLOWED = {
     ('models.NewIssue', 'create_issue_from_form'): 'the create path from a board form, with the key the page sent (LLL-1006)',
     ('models.Issue', 'update_issue'): 'the record as read; the update sends IssueFields, never the record',
     ('models.Issue', 'reread'): 'decoded from the server after a 412, never encoded',
+    ('models.Issue', 'add_blocker'): 'the records as read; the write sends only a BlockerDelta',
+    ('models.Issue', 'remove_blocker'): 'the records as read; the write sends only a BlockerDelta',
 }
 
 STRING = re.compile(r'(?:\bf|\br)?"((?:[^"\\]|\\.)*)"')
