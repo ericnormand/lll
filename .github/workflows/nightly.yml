@@ -1,6 +1,8 @@
 name: nightly
 
 on:
+  # GitHub reads this only on the default branch. After a change of the default
+  # branch, push a commit to it: the first night without one did not start.
   schedule:
     - cron: '17 7 * * *'
   workflow_dispatch:
