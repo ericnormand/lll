@@ -3,7 +3,13 @@ name: nightly
 on:
   # GitHub reads this only on the default branch. After a change of the default
   # branch, push a commit to it: the first night without one did not start.
+  # GitHub starts a schedule hours late (8 hours on 2026-12-30), and the server
+  # looks at 10:00 UTC. So it starts early and more than once: a start that finds
+  # its build already published stops at once.
   schedule:
+    - cron: '17 19 * * *'
+    - cron: '17 23 * * *'
+    - cron: '17 3 * * *'
     - cron: '17 7 * * *'
   workflow_dispatch:
   push:
